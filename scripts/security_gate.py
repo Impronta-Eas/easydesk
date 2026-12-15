@@ -13,11 +13,40 @@ REQUIRED = {
 }
 
 
+def _ports_are_loopback_only(content: str) -> bool:
+    """Reject any port syntax besides the one reviewed short-form mapping.
+
+    A regex that only recognizes IPv4 short syntax can silently miss IPv6
+    mappings or Compose's long-form target/published/host_ip notation.
+    """
+    lines = content.splitlines()
+    headers = [
+        i for i, line in enumerate(lines)
+        if re.match(r"^\s*['\"]?ports['\"]?\s*:", line)
+    ]
+    if len(headers) != 1:
+        return False
+    idx = headers[0]
+    if not re.fullmatch(r"    ports:\s*(?:#.*)?", lines[idx]):
+        return False
+
+    entries = []
+    for line in lines[idx + 1:]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent <= 4:
+            break
+        entries.append(stripped)
+    return entries == ["- '127.0.0.1:8443:443'"]
+
+
 def validate_compose(content: str) -> list[str]:
     errors = []
     if re.search(r"\bimage:\s*\S+:latest\b", content):
         errors.append("Avoid floating latest images; review and pin an upstream release")
-    if re.search(r"\bprivileged:\s*true\b", content, re.I):
+    if re.search(r"""^\s*privileged:\s*['"]?true\b""", content, re.M | re.I):
         errors.append("Privileged containers are not permitted")
     if not re.search(r"profiles:\s*\[lab\]", content):
         errors.append("Explicit lab profile is required")
@@ -26,10 +55,12 @@ def validate_compose(content: str) -> list[str]:
     exposed = re.findall(r"^\s*-\s*['\"]?(\d+\.\d+\.\d+\.\d+:\d+:\d+|\d+:\d+)['\"]?\s*$", content, re.M)
     if exposed != ["127.0.0.1:8443:443"]:
         errors.append("Only one loopback mapping is permitted")
+    if not _ports_are_loopback_only(content):
+        errors.append("Only the reviewed short-form loopback port is permitted")
     for key, val in REQUIRED.items():
         if not re.search(rf"^\s*{key}:\s*['\"]?{val}['\"]?\s*$", content, re.M | re.I):
             errors.append(f"Missing or unsafe setting: {key}={val}")
-    if re.search(r"\b(network_mode:\s*host|pid:\s*host)\b", content):
+    if re.search(r"""^\s*(?:network_mode|pid):\s*['"]?host\b""", content, re.M | re.I):
         errors.append("Host network or PID not permitted")
     return errors
 

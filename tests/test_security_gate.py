@@ -32,5 +32,28 @@ class SecurityGateTests(unittest.TestCase):
         self.assertTrue(validate_compose(BASE.replace("profiles: [lab]", "profiles: [prod]")))
 
 
+    def test_rejects_quoted_privileged_container(self):
+        unsafe = BASE.replace("restart: 'no'", "privileged: 'true'\n    restart: 'no'")
+        self.assertTrue(validate_compose(unsafe))
+
+    def test_rejects_extra_ipv6_port_mapping(self):
+        unsafe = BASE.replace(
+            "- '127.0.0.1:8443:443'",
+            "- '127.0.0.1:8443:443'\n      - '[::]:9443:443'",
+        )
+        self.assertTrue(validate_compose(unsafe))
+
+    def test_rejects_extra_long_syntax_port_mapping(self):
+        unsafe = BASE.replace(
+            "- '127.0.0.1:8443:443'",
+            "- '127.0.0.1:8443:443'\n      - target: 443\n        published: '9443'\n        host_ip: 0.0.0.0",
+        )
+        self.assertTrue(validate_compose(unsafe))
+
+    def test_rejects_quoted_host_network_mode(self):
+        unsafe = BASE.replace("restart: 'no'", "network_mode: 'host'\n    restart: 'no'")
+        self.assertTrue(validate_compose(unsafe))
+
+
 if __name__ == "__main__":
     unittest.main()
